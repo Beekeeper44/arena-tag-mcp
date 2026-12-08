@@ -357,6 +357,24 @@ html.photoblack #info .pic2 figcaption{color:var(--dim)!important}
 #info .hz{display:block;overflow:hidden;border-radius:8px;cursor:zoom-in}
 #info .hz img{transition:transform .08s ease-out;will-change:transform}
 #info .pzoom{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.88);display:grid;grid-template-rows:auto 1fr;padding:14px;cursor:zoom-out}
+/* edge glow */
+.gw{position:relative}
+.gw .gl{position:absolute;background:#ef4444;box-shadow:0 0 18px 6px #ef4444aa;border-radius:3px;pointer-events:none;z-index:2}
+.gw .gl.t{left:0;right:0;top:-10px;height:6px}.gw .gl.b{left:0;right:0;bottom:-10px;height:6px}
+.gw .gl.l{top:0;bottom:0;left:-10px;width:6px}.gw .gl.r{top:0;bottom:0;right:-10px;width:6px}
+.gw.check .gl{background:#facc15;box-shadow:0 0 16px 5px #facc1599}
+.fr-glow,.fr-glow.fr-bad,.fr-glow.fr-warn,.fr-glow.fr-ok{box-shadow:none!important}
+#info .pic2 .gw+.fitnote{margin-top:16px}
+#info .pic2 figure .gw{margin:4px}
+#info .pic2 figure .gw>a{margin:0}
+#info .pzoom .gw .pzwrap{max-height:calc(100vh - 110px)}
+.glab{display:inline-block;white-space:nowrap;background:#ef4444;color:#fff;font-weight:900;font-size:11px;padding:3px 9px;border-radius:6px;letter-spacing:.03em}
+.glab.check{background:#facc15;color:#3a2a00}
+#info .glabwrap{margin-top:6px}
+#info .pic2 figure{padding:10px}
+#info .res-bad{background:#ef4444;color:#fff;font-weight:900;padding:1px 8px;border-radius:999px}
+#info .res-check{background:#facc15;color:#3a2a00;font-weight:900;padding:1px 8px;border-radius:999px}
+#info .pzoom .gw{max-width:94vw}
 #info .pzpick{display:inline-block;padding:1px 8px;border-radius:999px;border:1px solid #9ca3af;color:#ddd;font-weight:800}
 #info .pzpick.on{background:#16a34a;border-color:#16a34a;color:#fff}
 #info .pzlab{color:#ddd;font-size:12px;text-align:center;margin-bottom:8px}
@@ -2250,7 +2268,21 @@ function fitNote(img){ if(!photoChecksOn()){ const cap=img.closest("figure")&&im
   const fr=img.closest("a")||img; fr.classList.remove("fr-ok","fr-warn","fr-bad"); fr.classList.add(issues.length?(closeOnly?"fr-warn":"fr-bad"):(pc?"fr-ok":"fr-ok")); // frame colour = result
   const word=issues.length?(closeOnly?"⚠ CHECK":"✕ FAIL"):"✓ PASS";
   cap.title=(issues.length?issues.join(" · ")+" · ":"")+`${f.w} × ${f.h} px${mtxt?" · "+mtxt:""}`;
-  cap.innerHTML=`<div class="pword">${word}</div><div class="pdet">${issues.length?issues.map(esc).join("<br>")+"<br>":""}${f.w} × ${f.h} px · ${f.in}${mtxt?`<br>${mtxt}`:pc?"":""}${!issues.length?` · fits 2.5 × 3.5${pc?" · whole card in frame":""}`:""}</div>`; }
+  const sides=pc&&!pc.ok&&pc.cutSides&&pc.cutSides.length?pc.cutSides:null;
+  edgeGlow(img.closest("a")||img,sides,closeOnly);
+  cap.innerHTML=`<div class="pword">${word}</div>${sides?`<div class="glabwrap">${sidesLabel(sides,closeOnly)}</div>`:""}<div class="pdet">${issues.length?issues.map(esc).join("<br>")+"<br>":""}${f.w} × ${f.h} px · ${f.in}${mtxt?`<br>${mtxt}`:pc?"":""}${!issues.length?` · fits 2.5 × 3.5${pc?" · whole card in frame":""}`:""}</div>`; }
+// edge glow: red (FAIL) / yellow (CHECK) bar just outside each cut side; the photo itself is never covered
+const SIDE_AR={top:"↑",bottom:"↓",left:"←",right:"→"};
+function sidesLabel(sides,check){ if(!sides||!sides.length) return "";
+  const t=sides.length===4?"All 4 sides":sides.map((x,i)=>`${SIDE_AR[x]} ${i?x:x[0].toUpperCase()+x.slice(1)}`).join(" + ");
+  return `<span class="glab${check?" check":""}">${esc(t)}${check?": check the edge"+(sides.length>1?"s":""):" cut off"}</span>`; }
+function edgeGlow(el,sides,check){ // el: the element to glow around (wrapped once in .gw so overflow:hidden can't clip the bars)
+  if(!el) return; let g=el.parentElement&&el.parentElement.classList.contains("gw")?el.parentElement:null;
+  if(!sides||!sides.length){ if(g) g.querySelectorAll(".gl").forEach(x=>x.remove()); el.classList.remove("fr-glow"); return; }
+  if(!g){ g=document.createElement("div"); g.className="gw"; el.parentNode.insertBefore(g,el); g.appendChild(el); }
+  g.classList.toggle("check",!!check); g.querySelectorAll(".gl").forEach(x=>x.remove());
+  for(const sd of sides){ const b=document.createElement("div"); b.className="gl "+sd[0]; g.appendChild(b); }
+  el.classList.add("fr-glow"); }
 // tiles: a ⚠ badge on the photo when it isn't card-shaped
 function tileFit(img,id){ if(!photoChecksOn()) return; const f=photoFit(img.naturalWidth,img.naturalHeight); const c=(S&&S.matched||[]).find(x=>x.item_id===id); if(!f) return;
   if(c) c.photo_fit=f; const art=img.closest(".art"); if(!art) return; art.querySelectorAll(".fitbadge:not(.pc)").forEach(x=>x.remove());
@@ -2372,10 +2404,13 @@ function analyzePixels(w, h, px, T = { TOUCH: 0.004, UNEVEN: 0.05, LOOSE: 0.025,
     if (!tight && dark.length >= 3) out.issues.push(`dark scanner background around the card on the ${dark.join(" / ")} (crop takes in the scanner bed)`);
     const loose = tight ? [] : (Object.keys(m)).filter((k) => m[k] > LOOSE && !lone.has(k));
     if (loose.length) out.issues.push(`too much background on the ${loose.join(" / ")} (crop not tight to the card)`);
+    const sides = new Set([...(cutCorners ? [cutCorners[0]] : []), ...cut, ...edge, ...(clippedFail ? slid : [])]);
+    out.cutSides = ["top", "bottom", "left", "right"].filter((k) => sides.has(k));
     out.level = out.issues.length ? "cut" : "ok";
     // close call (light flag): the whole card is in, but a side has very little space or the space is a bit uneven
     if (out.level === "ok") {
-      if (clipped) out.issues.push(`no rounded corner at the ${square.join(" / ")}: card may be clipped there`);
+      if (clipped) { out.issues.push(`no rounded corner at the ${square.join(" / ")}: card may be clipped there`);
+        out.cutSides = ["top", "bottom", "left", "right"].filter((k) => square.some((c) => c.includes(k)) && square.filter((c) => c.includes(k)).length === 2); }
       const thin = trimmed || clipped || insetWhole ? [] : (Object.keys(m)).filter((k) => m[k] < 0.008);
       if (thin.length) out.issues.push(`very little space on the ${thin.join(" / ")}: check the edges`);
       if (!tight && dark.length === 2) out.issues.push(`dark background on the ${dark.join(" / ")}: check the crop`);
@@ -2469,7 +2504,10 @@ function showInfo(id){
     const u=i===0?(r.img_front||r.img):r.img_back; if(!u) return;
     const z=document.createElement("div"); z.className="pzoom"; z.dataset.side=want;
     z.innerHTML=`<div class="pzlab">${i===0?"Front":"Back"} · <b>${i===0?"C":"B"}</b> or Esc to close · hover to magnify${typeof ARENA_V!=="undefined"&&ARENA_V==="crop"&&S.phase==="review"?(()=>{ const sd=i===0?"front":"back", on=sidesOf(r.item_id)[sd]&&S.selected.has(r.item_id); return ` · <span class="pzpick${on?" on":""}">${on?`✓ Approve ${sd}`:`Skip ${sd}`} (${i===0?"V":"N"})</span>`; })():""}</div><div class="pzwrap"><img src="${esc(u)}" alt="${want} of the card" referrerpolicy="no-referrer"></div>`;
-    z.onclick=()=>z.remove(); d.appendChild(z); hoverZoom(z.querySelector(".pzwrap")); };
+    z.onclick=()=>z.remove(); d.appendChild(z); hoverZoom(z.querySelector(".pzwrap"));
+    const pc=typeof photoChecksOn==="function"&&photoChecksOn()?PCHK[u]:null, sides=pc&&!pc.ok&&pc.cutSides&&pc.cutSides.length?pc.cutSides:null;
+    if(sides){ const check=pc.level==="close"; edgeGlow(z.querySelector(".pzwrap"),sides,check); const g=z.querySelector(".gw"); g.style.justifySelf="center"; g.style.alignSelf="center";
+      z.querySelector(".pzlab").insertAdjacentHTML("beforeend",` · <span class="res-${check?"check":"bad"}">${check?"⚠ CHECK":"✕ FAIL"}</span> ${sidesLabel(sides,check)}`); } };
   d.querySelectorAll("#info .pic2 figure a").forEach(a=>hoverZoom(a));
   if(window.__zoomKeep){ const sd=window.__zoomKeep; window.__zoomKeep=null; zoomPhoto(sd==="front"?0:1); } // reopen the zoom that was showing
   const esc0=d.oncancel; d.oncancel=e=>{ const z=d.querySelector(".pzoom"); if(z){ e.preventDefault(); z.remove(); } else if(esc0) esc0(e); };
