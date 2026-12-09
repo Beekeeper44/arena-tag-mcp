@@ -363,11 +363,13 @@ html.photoblack #info .pic2 figcaption{color:var(--dim)!important}
 .gw .gl.t{left:0;right:0;top:-10px;height:6px}.gw .gl.b{left:0;right:0;bottom:-10px;height:6px}
 .gw .gl.l{top:0;bottom:0;left:-10px;width:6px}.gw .gl.r{top:0;bottom:0;right:-10px;width:6px}
 .gw.check .gl{background:#facc15;box-shadow:0 0 16px 5px #facc1599}
+.gw.pass .gl{background:#22c55e;box-shadow:0 0 16px 5px #22c55e88}
+#info .res-pass{background:#22c55e;color:#052e12;font-weight:900;padding:1px 8px;border-radius:999px}
 .fr-glow,.fr-glow.fr-bad,.fr-glow.fr-warn,.fr-glow.fr-ok{box-shadow:none!important}
 #info .pic2 .gw+.fitnote{margin-top:16px}
 #info .pic2 figure .gw{margin:4px}
 #info .pic2 figure .gw>a{margin:0}
-#info .pzoom .gw .pzwrap{max-height:calc(100vh - 110px)}
+
 .glab{display:inline-block;white-space:nowrap;background:#ef4444;color:#fff;font-weight:900;font-size:11px;padding:3px 9px;border-radius:6px;letter-spacing:.03em}
 .glab.check{background:#facc15;color:#3a2a00}
 #info .glabwrap{margin-top:6px}
@@ -378,9 +380,10 @@ html.photoblack #info .pic2 figcaption{color:var(--dim)!important}
 #info .pzpick{display:inline-block;padding:1px 8px;border-radius:999px;border:1px solid #9ca3af;color:#ddd;font-weight:800}
 #info .pzpick.on{background:#16a34a;border-color:#16a34a;color:#fff}
 #info .pzlab{color:#ddd;font-size:12px;text-align:center;margin-bottom:8px}
-#info .pzwrap{justify-self:center;align-self:center;max-width:94vw;max-height:calc(100vh - 70px);background:#fff;padding:12px;box-sizing:border-box}
+#info .pzwrap{justify-self:center;align-self:center;max-width:96vw;background:#fff;padding:12px;box-sizing:border-box;overflow:hidden}
 html.photoblack #info .pzwrap{background:#0b0f0c}
-#info .pzwrap img{display:block;max-width:calc(94vw - 24px);max-height:calc(100vh - 94px);object-fit:contain}
+#info .pzwrap img{display:block;max-width:calc(96vw - 24px);max-height:calc(100vh - 92px);width:auto;height:auto;object-fit:contain}
+#info .pzoom .gw .pzwrap img{max-height:calc(100vh - 112px)}
 #info .fitnote{text-align:center;line-height:1.35;min-height:15px}
 #info .fitnote .pword{font-size:17px;font-weight:900;letter-spacing:.1em}
 #info .fitnote .pdet{display:none} /* just the word; the reason is in the word's tooltip */
@@ -402,6 +405,8 @@ html.photoblack #info .fitnote .pdet{color:var(--dim)}
 .tword{text-align:center;font-weight:900;font-size:13px;letter-spacing:.1em;margin:6px 0 0}
 .tword.tw-ok{color:#22c55e}.tword.tw-warn{color:#facc15}.tword.tw-bad{color:#ef4444}
 .slab .art.fr-ok,.slab .art.fr-warn,.slab .art.fr-bad{box-shadow:none!important}
+.slab .art.fr-ok,.slab .art.fr-warn,.slab .art.fr-bad{padding:8px;box-sizing:border-box}
+.slab .art.fr-ok img,.slab .art.fr-warn img,.slab .art.fr-bad img{inset:8px!important;width:calc(100% - 16px)!important;height:calc(100% - 16px)!important;padding:0!important}
 .slab .art.fr-ok::after,.slab .art.fr-warn::after,.slab .art.fr-bad::after{content:"";position:absolute;inset:0;border:4px solid;pointer-events:none;z-index:1}
 .slab .art.fr-ok::after{border-color:#22c55e}.slab .art.fr-warn::after{border-color:#facc15}.slab .art.fr-bad::after{border-color:#ef4444}
 #info .pic2 figure a{margin:4px}
@@ -2269,7 +2274,8 @@ function fitNote(img){ if(!photoChecksOn()){ const cap=img.closest("figure")&&im
   const word=issues.length?(closeOnly?"⚠ CHECK":"✕ FAIL"):"✓ PASS";
   cap.title=(issues.length?issues.join(" · ")+" · ":"")+`${f.w} × ${f.h} px${mtxt?" · "+mtxt:""}`;
   const sides=pc&&!pc.ok&&pc.cutSides&&pc.cutSides.length?pc.cutSides:null;
-  edgeGlow(img.closest("a")||img,sides,closeOnly);
+  const tone=issues.length?(closeOnly?"check":"bad"):"pass";
+  edgeGlow(img.closest("a")||img,sides||["top","bottom","left","right"],tone);
   cap.innerHTML=`<div class="pword">${word}</div>${sides?`<div class="glabwrap">${sidesLabel(sides,closeOnly)}</div>`:""}<div class="pdet">${issues.length?issues.map(esc).join("<br>")+"<br>":""}${f.w} × ${f.h} px · ${f.in}${mtxt?`<br>${mtxt}`:pc?"":""}${!issues.length?` · fits 2.5 × 3.5${pc?" · whole card in frame":""}`:""}</div>`; }
 // edge glow: red (FAIL) / yellow (CHECK) bar just outside each cut side; the photo itself is never covered
 const SIDE_AR={top:"↑",bottom:"↓",left:"←",right:"→"};
@@ -2280,7 +2286,8 @@ function edgeGlow(el,sides,check){ // el: the element to glow around (wrapped on
   if(!el) return; let g=el.parentElement&&el.parentElement.classList.contains("gw")?el.parentElement:null;
   if(!sides||!sides.length){ if(g) g.querySelectorAll(".gl").forEach(x=>x.remove()); el.classList.remove("fr-glow"); return; }
   if(!g){ g=document.createElement("div"); g.className="gw"; el.parentNode.insertBefore(g,el); g.appendChild(el); }
-  g.classList.toggle("check",!!check); g.querySelectorAll(".gl").forEach(x=>x.remove());
+  const tone=check===true?"check":check===false||check==null?"bad":check;
+  g.classList.toggle("check",tone==="check"); g.classList.toggle("pass",tone==="pass"); g.querySelectorAll(".gl").forEach(x=>x.remove());
   for(const sd of sides){ const b=document.createElement("div"); b.className="gl "+sd[0]; g.appendChild(b); }
   el.classList.add("fr-glow"); }
 // tiles: a ⚠ badge on the photo when it isn't card-shaped
@@ -2419,6 +2426,46 @@ function analyzePixels(w, h, px, T = { TOUCH: 0.004, UNEVEN: 0.05, LOOSE: 0.025,
       if (!tight && (gapV > 0.025 || gapH > 0.025)) out.issues.push("slightly off-centre");
       if (out.issues.length) out.level = "close";
     }
+    // ---- final verdict: black pieces that aren't part of the card ----
+    // A cut / badly cropped scan shows black scanner bed along an edge (a strip or bits). Tight trims and
+    // cards with art to the edge don't. Compare the outermost band with the band just inside it: black at the
+    // very edge that isn't there just inside = not part of the card.
+    const isBlack = (p) => p[0] + p[1] + p[2] < 200 && Math.max(p[0], p[1], p[2]) - Math.min(p[0], p[1], p[2]) < 45;
+    const bandDark = (k, from, to) => { // share of black pixels in a band from..to (share of the side's depth)
+      const horiz = k === "top" || k === "bottom", len = horiz ? w : h, dep = horiz ? h : w; let n = 0, b = 0;
+      const d0 = Math.max(0, Math.round(dep * from)), d1 = Math.max(d0 + 1, Math.round(dep * to));
+      for (let d = d0; d < d1; d++) for (let i = Math.round(len * 0.06); i < len * 0.94; i += 3) {
+        const at = k === "top" ? [i, d] : k === "bottom" ? [i, h - 1 - d] : k === "left" ? [d, i] : [w - 1 - d, i];
+        n++; if (isBlack(px(at[0], at[1]))) b++; }
+      return n ? b / n : 0; };
+    const lum = (p) => (p[0] + p[1] + p[2]) / 3;
+    const edgeLine = (k) => { // share of the side where the outermost pixels are a dark line, much darker than just inside
+      const horiz = k === "top" || k === "bottom", len = horiz ? w : h, dep = horiz ? h : w;
+      const d1 = Math.max(2, Math.round(dep * 0.006)), i0 = Math.max(d1 + 2, Math.round(dep * 0.012)), i1 = Math.max(i0 + 2, Math.round(dep * 0.025));
+      const at = (i, d) => k === "top" ? [i, d] : k === "bottom" ? [i, h - 1 - d] : k === "left" ? [d, i] : [w - 1 - d, i];
+      let n = 0, hit = 0;
+      for (let i = Math.round(len * 0.06); i < len * 0.94; i += 3) {
+        let mn = 255; for (let d = 0; d < d1; d++) { const q = at(i, d); mn = Math.min(mn, lum(px(q[0], q[1]))); }
+        const vals = []; for (let d = i0; d < i1; d++) { const q = at(i, d); vals.push(lum(px(q[0], q[1]))); }
+        vals.sort((a, b) => a - b); const inner = vals[vals.length >> 1];
+        n++; if (mn < 110 && inner - mn > 70) hit++;
+      }
+      return n ? hit / n : 0; };
+    const sideRes = {};
+    for (const k of ["top", "bottom", "left", "right"]) {
+      const outer = bandDark(k, 0, 0.004), inner = bandDark(k, 0.02, 0.035);
+      sideRes[k] = { outer, inner, foreign: outer - inner, line: edgeLine(k) };
+    }
+    // also a side whose two corners are square while the opposite side's are rounded (the card runs off that side)
+    const failS = Object.keys(sideRes).filter((k) => (sideRes[k].outer >= 0.3 && sideRes[k].foreign >= 0.2 && sideRes[k].inner <= 0.3) || sideRes[k].line >= 0.6 || (cutCorners && cutCorners[0] === k));
+    const chkS = Object.keys(sideRes).filter((k) => !failS.includes(k) && sideRes[k].foreign >= 0.2 && sideRes[k].outer >= 0.3);
+    out.edges = sideRes;
+    out.cutSides = failS.length ? failS : chkS;
+    const blackS = failS.filter((k) => (sideRes[k].outer >= 0.3 && sideRes[k].foreign >= 0.2 && sideRes[k].inner <= 0.3) || sideRes[k].line >= 0.6);
+    out.issues = failS.length ? [...(blackS.length ? [`black pieces along the ${blackS.join(" / ")} that aren't part of the card`] : []),
+        ...(cutCorners ? [`card cut off at the ${cutCorners[0]}: no rounded corner at the ${cutCorners[1].join(" / ")}, while the ${cutCorners[2].join(" / ")} are rounded`] : [])]
+      : chkS.length ? [`a little black along the ${chkS.join(" / ")}: check the edge`] : [];
+    out.level = failS.length ? "cut" : chkS.length ? "close" : "ok";
     out.ok = out.level === "ok";
   return out;
 }
@@ -2506,8 +2553,8 @@ function showInfo(id){
     z.innerHTML=`<div class="pzlab">${i===0?"Front":"Back"} · <b>${i===0?"C":"B"}</b> or Esc to close · hover to magnify${typeof ARENA_V!=="undefined"&&ARENA_V==="crop"&&S.phase==="review"?(()=>{ const sd=i===0?"front":"back", on=sidesOf(r.item_id)[sd]&&S.selected.has(r.item_id); return ` · <span class="pzpick${on?" on":""}">${on?`✓ Approve ${sd}`:`Skip ${sd}`} (${i===0?"V":"N"})</span>`; })():""}</div><div class="pzwrap"><img src="${esc(u)}" alt="${want} of the card" referrerpolicy="no-referrer"></div>`;
     z.onclick=()=>z.remove(); d.appendChild(z); hoverZoom(z.querySelector(".pzwrap"));
     const pc=typeof photoChecksOn==="function"&&photoChecksOn()?PCHK[u]:null, sides=pc&&!pc.ok&&pc.cutSides&&pc.cutSides.length?pc.cutSides:null;
-    if(sides){ const check=pc.level==="close"; edgeGlow(z.querySelector(".pzwrap"),sides,check); const g=z.querySelector(".gw"); g.style.justifySelf="center"; g.style.alignSelf="center";
-      z.querySelector(".pzlab").insertAdjacentHTML("beforeend",` · <span class="res-${check?"check":"bad"}">${check?"⚠ CHECK":"✕ FAIL"}</span> ${sidesLabel(sides,check)}`); } };
+    if(pc){ const check=pc.level==="close", tone=pc.ok?"pass":check?"check":"bad"; edgeGlow(z.querySelector(".pzwrap"),sides||["top","bottom","left","right"],tone); const g=z.querySelector(".gw"); g.style.justifySelf="center"; g.style.alignSelf="center";
+      z.querySelector(".pzlab").insertAdjacentHTML("beforeend",pc.ok?` · <span class="res-pass">✓ PASS</span>`:` · <span class="res-${check?"check":"bad"}">${check?"⚠ CHECK":"✕ FAIL"}</span> ${sides?sidesLabel(sides,check):""}`); } };
   d.querySelectorAll("#info .pic2 figure a").forEach(a=>hoverZoom(a));
   if(window.__zoomKeep){ const sd=window.__zoomKeep; window.__zoomKeep=null; zoomPhoto(sd==="front"?0:1); } // reopen the zoom that was showing
   const esc0=d.oncancel; d.oncancel=e=>{ const z=d.querySelector(".pzoom"); if(z){ e.preventDefault(); z.remove(); } else if(esc0) esc0(e); };
