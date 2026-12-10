@@ -356,8 +356,8 @@ html.photoblack #info .pic2 figcaption{color:var(--dim)!important}
 #info .infonav{display:inline-flex;align-items:center;gap:8px;margin-right:auto;flex-wrap:wrap}
 #info .hz{display:block;position:relative;border-radius:8px;cursor:crosshair}
 #info .hzlens{position:absolute;border:2px solid #fff;outline:1px solid #000;box-shadow:0 0 0 1px #0006;pointer-events:none;display:none;z-index:3}
-#info .hzpop{position:fixed;z-index:70;width:260px;background:#000;border:3px solid #111;border-radius:12px;box-shadow:0 12px 34px #000a;overflow:hidden;pointer-events:none;display:none}
-#info .hzpop .hzv{position:relative;width:260px;height:260px;overflow:hidden;background:#fff}
+#info .hzpop{position:fixed;z-index:70;width:400px;background:#000;border:3px solid #111;border-radius:12px;box-shadow:0 12px 34px #000a;overflow:hidden;pointer-events:none;display:none}
+#info .hzpop .hzv{position:relative;width:400px;height:240px;overflow:hidden;background:#fff}
 html.photoblack #info .hzpop .hzv{background:#0b0f0c}
 #info .hzpop .hzv img{padding:0!important;border-radius:0!important;background:none!important;object-fit:fill!important;max-height:none!important}
 #info .hzpop .hzv img{position:absolute;max-width:none;max-height:none;left:0;top:0}
@@ -2490,7 +2490,7 @@ function analyzePixels(w, h, px, T = { TOUCH: 0.004, UNEVEN: 0.05, LOOSE: 0.025,
 /* photo-core:end */
 // hover box: a separate 4× box follows the pointer and a square on the photo shows what's magnified; the photo itself never moves or crops
 function hoverZoom(box){ if(!box) return; const img=box.querySelector("img"); if(!img) return; box.classList.add("hz");
-  const Z=4, BS=260, L=BS/Z; let lens=null, pop=null, pimg=null;
+  const Z=4, BW=400, BH=240, LW=BW/Z, LH=BH/Z; let lens=null, pop=null, pimg=null;
   const make=()=>{ if(lens&&lens.isConnected&&pop&&pop.isConnected) return;
     lens=document.createElement("div"); lens.className="hzlens"; box.appendChild(lens);
     pop=document.createElement("div"); pop.className="hzpop"; pop.innerHTML='<div class="hzv"><img alt="" referrerpolicy="no-referrer"></div><div class="hzl"></div>';
@@ -2502,9 +2502,9 @@ function hoverZoom(box){ if(!box) return; const img=box.querySelector("img"); if
     return {left:r.left+pl+(w-dw)/2, top:r.top+pt+(h-dh)/2, width:dw, height:dh}; };
   box.onmousemove=e=>{ const ir=drawn(), br=box.getBoundingClientRect(); if(!ir.width||!ir.height) return; make();
     // the square centres on the pointer and may run past the photo edge, so the edge and what's beyond it stay in view
-    const x=Math.min(Math.max(e.clientX,ir.left-L/2),ir.left+ir.width+L/2), y=Math.min(Math.max(e.clientY,ir.top-L/2),ir.top+ir.height+L/2);
-    const lx=x-ir.left-L/2, ly=y-ir.top-L/2;
-    Object.assign(lens.style,{display:"block",width:L+"px",height:L+"px",left:(ir.left-br.left+lx)+"px",top:(ir.top-br.top+ly)+"px"});
+    const x=Math.min(Math.max(e.clientX,ir.left-LW/2),ir.left+ir.width+LW/2), y=Math.min(Math.max(e.clientY,ir.top-LH/2),ir.top+ir.height+LH/2);
+    const lx=x-ir.left-LW/2, ly=y-ir.top-LH/2;
+    Object.assign(lens.style,{display:"block",width:LW+"px",height:LH+"px",left:(ir.left-br.left+lx)+"px",top:(ir.top-br.top+ly)+"px"});
     Object.assign(pimg.style,{width:ir.width*Z+"px",height:ir.height*Z+"px",left:-lx*Z+"px",top:-ly*Z+"px"});
     const fy=Math.min(Math.max((y-ir.top)/ir.height,0),1), fx=Math.min(Math.max((x-ir.left)/ir.width,0),1), v=fy<1/3?"top":fy>2/3?"bottom":"", h=fx<1/3?"left":fx>2/3?"right":"";
     let lab=`${Z}× · ${v&&h?v+"-"+h:v||h||"middle"}`;
