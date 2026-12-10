@@ -354,8 +354,13 @@ html.photoblack #info .pic2 figcaption{color:var(--dim)!important}
 .pfails .pf{display:inline-block;margin:0 10px 0 6px}
 /* info popup: front + back side by side */
 #info .infonav{display:inline-flex;align-items:center;gap:8px;margin-right:auto;flex-wrap:wrap}
-#info .hz{display:block;overflow:hidden;border-radius:8px;cursor:zoom-in}
-#info .hz img{transition:transform .08s ease-out;will-change:transform}
+#info .hz{display:block;position:relative;border-radius:8px;cursor:crosshair}
+#info .hzlens{position:absolute;border:2px solid #fff;outline:1px solid #000;box-shadow:0 0 0 1px #0006;pointer-events:none;display:none;z-index:3}
+#info .hzpop{position:fixed;z-index:70;width:260px;background:#000;border:3px solid #111;border-radius:12px;box-shadow:0 12px 34px #000a;overflow:hidden;pointer-events:none;display:none}
+#info .hzpop .hzv{position:relative;width:260px;height:260px;overflow:hidden;background:#fff}
+#info .hzpop .hzv img{position:absolute;max-width:none;max-height:none;left:0;top:0}
+#info .hzpop .hzl{color:#fff;font:600 12px/1.35 ui-monospace,monospace;padding:7px 10px;text-align:center}
+#info .hzpop .hzl .bad{color:#f87171}#info .hzpop .hzl .check{color:#facc15}
 #info .pzoom{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.88);display:grid;grid-template-rows:auto 1fr;padding:14px;cursor:zoom-out}
 /* edge glow */
 .gw{position:relative}
@@ -2481,10 +2486,30 @@ function analyzePixels(w, h, px, T = { TOUCH: 0.004, UNEVEN: 0.05, LOOSE: 0.025,
 }
 
 /* photo-core:end */
-// hover magnifier: the photo zooms in around the pointer (2.4×) and follows it; back to normal when the pointer leaves
+// hover box: a separate 4× box follows the pointer and a square on the photo shows what's magnified; the photo itself never moves or crops
 function hoverZoom(box){ if(!box) return; const img=box.querySelector("img"); if(!img) return; box.classList.add("hz");
-  box.onmousemove=e=>{ const b=box.getBoundingClientRect(); img.style.transformOrigin=`${((e.clientX-b.left)/b.width*100).toFixed(1)}% ${((e.clientY-b.top)/b.height*100).toFixed(1)}%`; img.style.transform="scale(2.4)"; };
-  box.onmouseleave=()=>{ img.style.transform=""; }; }
+  const Z=4, BS=260, L=BS/Z; let lens=null, pop=null, pimg=null;
+  const make=()=>{ if(lens&&lens.isConnected&&pop&&pop.isConnected) return;
+    lens=document.createElement("div"); lens.className="hzlens"; box.appendChild(lens);
+    pop=document.createElement("div"); pop.className="hzpop"; pop.innerHTML='<div class="hzv"><img alt="" referrerpolicy="no-referrer"></div><div class="hzl"></div>';
+    pimg=pop.querySelector("img"); pimg.src=img.currentSrc||img.src;
+    (box.closest(".pzoom")||box.closest("dialog")||document.body).appendChild(pop); };
+  box.onmousemove=e=>{ const ir=img.getBoundingClientRect(), br=box.getBoundingClientRect(); if(!ir.width||!ir.height) return; make();
+    const x=Math.min(Math.max(e.clientX,ir.left),ir.right), y=Math.min(Math.max(e.clientY,ir.top),ir.bottom);
+    const lx=Math.min(Math.max(x-ir.left-L/2,0),Math.max(0,ir.width-L)), ly=Math.min(Math.max(y-ir.top-L/2,0),Math.max(0,ir.height-L));
+    Object.assign(lens.style,{display:"block",width:L+"px",height:L+"px",left:(ir.left-br.left+lx)+"px",top:(ir.top-br.top+ly)+"px"});
+    Object.assign(pimg.style,{width:ir.width*Z+"px",height:ir.height*Z+"px",left:-lx*Z+"px",top:-ly*Z+"px"});
+    const fy=(y-ir.top)/ir.height, fx=(x-ir.left)/ir.width, v=fy<1/3?"top":fy>2/3?"bottom":"", h=fx<1/3?"left":fx>2/3?"right":"";
+    let lab=`${Z}× · ${v&&h?v+"-"+h:v||h||"middle"}`;
+    const pc=typeof photoChecksOn==="function"&&photoChecksOn()&&typeof PCHK!=="undefined"?PCHK[img.getAttribute("src")]:null;
+    if(pc&&!pc.ok&&pc.cutSides){ const hit=pc.cutSides.filter(k=>k===v||k===h), ck=pc.level==="close";
+      if(hit.length) lab+=` · <span class="${ck?"check":"bad"}">${hit.map(k=>SIDE_AR[k]+" "+k).join(" + ")} ${ck?"check":"cut off"}</span>`; }
+    pop.querySelector(".hzl").innerHTML=lab; pop.style.display="block";
+    const pw=pop.offsetWidth, ph=pop.offsetHeight, W=innerWidth, H=innerHeight;
+    let px=e.clientX+28; if(px+pw>W-8) px=e.clientX-28-pw; if(px<8) px=8;
+    let py=e.clientY-ph/2; py=Math.min(Math.max(py,8),H-ph-8);
+    pop.style.left=px+"px"; pop.style.top=py+"px"; };
+  box.onmouseleave=()=>{ if(lens) lens.style.display="none"; if(pop) pop.style.display="none"; }; }
 var PHOTO_DARK=(()=>{ try{ return localStorage.getItem("tb_photo_dark")==="1"; }catch{ return false; } })(); // photo background in the card popup: white (default) or dark
 function showInfo(id){
   const r=(S&&S.matched||[]).find(c=>c.item_id===id); if(!r) return;
@@ -2555,12 +2580,12 @@ function showInfo(id){
     else if(e.key.toLowerCase()==="c"&&(r.img_front||r.img)){ e.preventDefault(); zoomPhoto(0); }           // C: zoom front
     else if(e.key.toLowerCase()==="b"&&r.img_back){ e.preventDefault(); zoomPhoto(1); }                     // B: zoom back
     else if(e.key.toLowerCase()==="g"&&(r.img_front||r.img_back)){ e.preventDefault(); toggleBg(); } };
-  // B / N: the front / back photo filling the window (same key, Esc or a click closes it); hover anywhere on it to magnify
+  // B / N: the front / back photo filling the window (same key, Esc or a click closes it); hover to see a 4× box
   const zoomPhoto=i=>{ const old=d.querySelector(".pzoom"), want=i===0?"front":"back";
     if(old){ const same=old.dataset.side===want; old.remove(); if(same) return; }
     const u=i===0?(r.img_front||r.img):r.img_back; if(!u) return;
     const z=document.createElement("div"); z.className="pzoom"; z.dataset.side=want;
-    z.innerHTML=`<div class="pzlab">${i===0?"Front":"Back"} · <b>${i===0?"C":"B"}</b> or Esc to close · hover to magnify${typeof ARENA_V!=="undefined"&&ARENA_V==="crop"&&S.phase==="review"?(()=>{ const sd=i===0?"front":"back", on=sidesOf(r.item_id)[sd]&&S.selected.has(r.item_id); return ` · <span class="pzpick${on?" on":""}">${on?`✓ Approve ${sd}`:`Skip ${sd}`} (${i===0?"V":"N"})</span>`; })():""}</div><div class="pzwrap"><img src="${esc(u)}" alt="${want} of the card" referrerpolicy="no-referrer"></div>`;
+    z.innerHTML=`<div class="pzlab">${i===0?"Front":"Back"} · <b>${i===0?"C":"B"}</b> or Esc to close · hover for a 4× box${typeof ARENA_V!=="undefined"&&ARENA_V==="crop"&&S.phase==="review"?(()=>{ const sd=i===0?"front":"back", on=sidesOf(r.item_id)[sd]&&S.selected.has(r.item_id); return ` · <span class="pzpick${on?" on":""}">${on?`✓ Approve ${sd}`:`Skip ${sd}`} (${i===0?"V":"N"})</span>`; })():""}</div><div class="pzwrap"><img src="${esc(u)}" alt="${want} of the card" referrerpolicy="no-referrer"></div>`;
     z.onclick=()=>z.remove(); d.appendChild(z); hoverZoom(z.querySelector(".pzwrap"));
     const pc=typeof photoChecksOn==="function"&&photoChecksOn()?PCHK[u]:null, sides=pc&&!pc.ok&&pc.cutSides&&pc.cutSides.length?pc.cutSides:null;
     if(pc){ const check=pc.level==="close", tone=pc.ok?"pass":check?"check":"bad"; edgeGlow(z.querySelector(".pzwrap"),sides||["top","bottom","left","right"],tone); const g=z.querySelector(".gw"); g.style.justifySelf="center"; g.style.alignSelf="center";
