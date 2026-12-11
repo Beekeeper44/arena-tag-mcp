@@ -2619,7 +2619,12 @@ function showInfo(id){
   d.querySelectorAll("#info .pic2 figure a").forEach(a=>hoverZoom(a));
   if(window.__zoomKeep){ const sd=window.__zoomKeep; window.__zoomKeep=null; zoomPhoto(sd==="front"?0:1); } // reopen the zoom that was showing
   const esc0=d.oncancel; d.oncancel=e=>{ const z=d.querySelector(".pzoom"); if(z){ e.preventDefault(); z.remove(); } else if(esc0) esc0(e); };
-  $("#infoNext").focus({preventScroll:true});
+  // and if focus still ends up outside the popup (e.g. on the page body), send the keys to the popup anyway
+  if(!window.__infoKeyFwd){ window.__infoKeyFwd=true; document.addEventListener("keydown",e=>{ const dd=$("#info");
+    if(dd&&dd.open&&typeof dd.onkeydown==="function"&&!dd.contains(e.target)&&(e.target===document.body||e.target===document.documentElement)) dd.onkeydown(e); }); }
+  // keep the keys working: Next is disabled on the last card (a disabled button can't take focus), so fall back to Prev, then the popup itself
+  { const nb=$("#infoNext"), pb=$("#infoPrev"); if(!d.hasAttribute("tabindex")) d.tabIndex=-1;
+    (nb&&!nb.disabled?nb:pb&&!pb.disabled?pb:d).focus({preventScroll:true}); }
 }
 let WI=null; // index into S.rows while the watch popup is open
 function showWatchInfo(r){
