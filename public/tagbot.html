@@ -1258,7 +1258,9 @@ async function api(path,body){
   if(!(r.headers.get("content-type")||"").includes("json")&&r.status!==401){ goDemo(`server answered ${r.status} without data`); return demoApi(path,body); }
   let d={}; try{d=await r.json()}catch{}
   if(r.status===401&&d.error==="signed_out"){showLogin();throw new Error("Please sign in.")}
-  if(!r.ok) throw new Error(d.error||`Request failed (${r.status})`);
+  if(!r.ok){ const er=d.error; // the server may answer {error:"text"} or, from the host itself, {error:{code,message}}
+    const msg=typeof er==="string"?er:er&&typeof er==="object"?[er.message,er.code].filter(Boolean).join(" · ")||JSON.stringify(er):"";
+    throw new Error((msg||`Request failed`)+(r.status===504||/TIMEOUT/i.test(msg)?" (the server ran out of time: try Refresh)":"")+` [${r.status}]`); }
   return d;
 }
 const when=t=>t?new Date(t).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"";

@@ -266,8 +266,52 @@ export async function searchArena(text: string) {
 }
 
 // ---------- order list for a tile (Crop: every order in question 48181), soonest due date first ----------
+// Fast path: let Snowflake group the question by order + card status (a few hundred rows instead of every card
+// with its photo URLs). Needs the question to have "Order Number" / "Due Date" / "Customer Name" / "Card Status"
+// columns and the API key to be allowed native queries; otherwise falls back to reading every row.
+async function orderSummaryRows(id: number): Promise<Record<string, unknown>[] | null> {
+  try {
+    const c = await mb(`/api/card/${id}`);
+    if (!c.ok) return null;
+    const card = await c.json();
+    const db = card?.database_id ?? card?.dataset_query?.database;
+    const cols: string[] = (card?.result_metadata ?? []).map((m: any) => String(m?.name ?? ""));
+    const need = ["Order Number", "Due Date", "Customer Name", "Card Status"];
+    if (!db || !need.every((n) => cols.includes(n))) return null;
+    const tag = `#${id}-orders`;
+    const res = await mb(`/api/dataset`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      database: db, type: "native", parameters: [],
+      native: { query: `SELECT q."Order Number" AS ORDER_NUMBER, MIN(q."Due Date") AS DUE_DATE, MAX(q."Customer Name") AS CUSTOMER_NAME, q."Card Status" AS CARD_STATUS, COUNT(*) AS N FROM {{${tag}}} q GROUP BY 1, 4`,
+        "template-tags": { [tag]: { id: `orders-${id}`, name: tag, "display-name": tag, type: "card", "card-id": id } } },
+      ignore_cache: true }) });
+    if (!res.ok) return null;
+    const j = await res.json();
+    if (j?.status && j.status !== "completed") return null;
+    const names: string[] = (j?.data?.cols ?? []).map((x: any) => String(x?.name ?? "").toUpperCase());
+    const rows: unknown[][] = j?.data?.rows ?? [];
+    if (!names.includes("ORDER_NUMBER") || (j?.row_count ?? rows.length) >= 2000) return null; // capped: read every row instead
+    return rows.map((r) => Object.fromEntries(names.map((n, i) => [n, r[i]])));
+  } catch { return null; }
+}
 export async function listArenaOrders() {
-  const rows = await runCard(cardId());
+  const id = cardId();
+  const sum = await orderSummaryRows(id);
+  if (sum) {
+    const by = new Map<string, { order: string; cards: number; due: string | null; customer: string | null; statuses: Record<string, number> }>();
+    let total = 0;
+    for (const o of sum) {
+      const order = s(o.ORDER_NUMBER); if (!order) continue;
+      const n = Number(o.N) || 0, due = s(o.DUE_DATE), st = s(o.CARD_STATUS) ?? "—"; total += n;
+      const g = by.get(order) ?? { order, cards: 0, due: null, customer: s(o.CUSTOMER_NAME), statuses: {} };
+      g.cards += n; g.statuses[st] = (g.statuses[st] ?? 0) + n;
+      if (due && (!g.due || due < g.due)) g.due = due;
+      if (!g.customer) g.customer = s(o.CUSTOMER_NAME);
+      by.set(order, g);
+    }
+    const orders = [...by.values()].sort((a, b) => (a.due && b.due ? a.due.localeCompare(b.due) : a.due ? -1 : b.due ? 1 : 0) || a.order.localeCompare(b.order));
+    return { card_id: id, has_due: orders.some((o) => o.due), orders, cards: total };
+  }
+  const rows = await runCard(id);
   const by = new Map<string, { order: string; cards: number; due: string | null; customer: string | null; statuses: Record<string, number> }>();
   for (const r0 of rows) {
     const o = Object.fromEntries(Object.entries(r0).map(([k, v]) => [K(k), v]));
