@@ -26,13 +26,42 @@ function init() {
 
 export type AdminSession = { accessToken: string; revoke: () => Promise<void> };
 
+// The claims admin's own SuperTokens SDK puts in a session (same as ev-bot / ORDER CHECK / Merge):
+// the user's roles + permissions (st-role / st-perm), and "MFA done" (st-mfa, with each factor's time) when
+// ADMIN_SESSION_MFA_DONE=true. Admin answers 403 "invalid claim" without them.
+async function sessionClaims(adminUserId: string): Promise<Record<string, unknown>> {
+  const now = Date.now(), out: Record<string, unknown> = {};
+  const uri = config.supertokensUri().replace(/\/$/, "");
+  const headers = { "api-key": config.supertokensApiKey(), "cdi-version": process.env.SUPERTOKENS_CDI_VERSION || "2.21", rid: "userroles" };
+  if ((process.env.SUPERTOKENS_USER_ROLES ?? "true").toLowerCase() === "true") {
+    try {
+      const q = encodeURIComponent(adminUserId);
+      let r = await fetch(`${uri}/${config.sessionTenantId()}/recipe/user/roles?userId=${q}`, { headers, cache: "no-store" });
+      if (r.status === 404) r = await fetch(`${uri}/recipe/user/roles?userId=${q}`, { headers, cache: "no-store" });
+      const roles: string[] = (await r.json().catch(() => ({})))?.roles || [];
+      const perms = new Set<string>();
+      for (const role of roles) {
+        const pr = await fetch(`${uri}/recipe/role/permissions?role=${encodeURIComponent(role)}`, { headers, cache: "no-store" }).then((x) => x.json()).catch(() => ({}));
+        ((pr as any)?.permissions || []).forEach((p: string) => perms.add(p));
+      }
+      if (roles.length) { out["st-role"] = { v: roles, t: now }; out["st-perm"] = { v: [...perms], t: now }; }
+    } catch { /* no roles → plain session */ }
+  }
+  if (config.mfaDone()) {
+    const factors = (process.env.ADMIN_SESSION_MFA_FACTORS || "emailpassword,thirdparty,totp,otp-email,otp-phone,link-email,link-phone").split(",").map((x) => x.trim()).filter(Boolean);
+    out["st-mfa"] = { c: Object.fromEntries(factors.map((f) => [f, Math.floor(now / 1000) * 1000])), v: true };
+  }
+  return out;
+}
+
 /** Mints a short-lived admin session as this admin user (the person doing the run). */
 export async function openAdminSession(adminUserId: string = config.sessionUserId()): Promise<AdminSession> {
   init();
+  const claims = await sessionClaims(adminUserId);
   const session = await Session.createNewSessionWithoutRequestResponse(
     config.sessionTenantId(),
     supertokens.convertToRecipeUserId(adminUserId),
-    { ...(config.mfaDone() ? { "st-mfa": { c: {}, v: true } } : {}), ...(config.sessionExtraPayload() ?? {}) },
+    { ...claims, ...(config.sessionExtraPayload() ?? {}) },
     {},
     true // no anti-CSRF token; admin uses the rid header instead
   );
@@ -467,7 +496,16 @@ const CORNER_SIDES = ["top_left", "top_right", "bottom_left", "bottom_right"];
 async function adminJson(session: AdminSession, path: string, method = "GET", body?: unknown) {
   const r = await fetch(`${config.adminApiUrl()}${path}`, { method, headers: headers(session.accessToken), body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await r.text();
-  if (!r.ok) throw new Error(`${method} ${path.split("?")[0]} ${r.status}: ${text.slice(0, 200)}`);
+  if (!r.ok) {
+    // 403 "invalid claim": admin's SuperTokens rejected the session TAG-BOT minted because a required claim
+    // (e.g. st-mfa = MFA done, st-ev = email verified, a role) is missing. Name the claim so it's clear what admin wants.
+    let j: any = null; try { j = JSON.parse(text); } catch { /* not JSON */ }
+    if (r.status === 403 && /invalid claim/i.test(String(j?.message ?? text))) {
+      const ids = (Array.isArray(j?.claimValidationErrors) ? j.claimValidationErrors : []).map((c: any) => String(c?.id ?? "")).filter(Boolean);
+      throw new Error(`Admin rejected TAG-BOT's login (403 invalid claim${ids.length ? `: needs ${ids.join(", ")}` : ""}). Admin now requires ${ids.includes("st-mfa") ? "MFA on the session" : ids.includes("st-ev") ? "a verified email on the session" : "a claim TAG-BOT's session doesn't have"}; nothing was changed.`);
+    }
+    throw new Error(`${method} ${path.split("?")[0]} ${r.status}: ${text.slice(0, 200)}`);
+  }
   try { return JSON.parse(text); } catch { return null; }
 }
 export async function graderIdFor(session: AdminSession, adminUserId: string): Promise<string> {
