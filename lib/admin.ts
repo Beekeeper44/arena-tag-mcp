@@ -502,7 +502,11 @@ async function adminJson(session: AdminSession, path: string, method = "GET", bo
     let j: any = null; try { j = JSON.parse(text); } catch { /* not JSON */ }
     if (r.status === 403 && /invalid claim/i.test(String(j?.message ?? text))) {
       const ids = (Array.isArray(j?.claimValidationErrors) ? j.claimValidationErrors : []).map((c: any) => String(c?.id ?? "")).filter(Boolean);
-      throw new Error(`Admin rejected TAG-BOT's login (403 invalid claim${ids.length ? `: needs ${ids.join(", ")}` : ""}). Admin now requires ${ids.includes("st-mfa") ? "MFA on the session" : ids.includes("st-ev") ? "a verified email on the session" : "a claim TAG-BOT's session doesn't have"}; nothing was changed.`);
+      const tenant = ids.includes("arena-admin-tenant") || /arena-admin-tenant/.test(text);
+      throw new Error(`Admin rejected TAG-BOT's login (403 invalid claim${ids.length ? `: needs ${ids.join(", ")}` : ""}). ${tenant
+        ? `The session is in the wrong tenant (${config.sessionTenantId()}); admin's tenant is arena-admin: set ADMIN_SESSION_TENANT_ID=arena-admin in Vercel (or delete it) and redeploy`
+        : ids.includes("st-mfa") ? "Admin requires MFA on the session: set ADMIN_SESSION_MFA_DONE=true in Vercel and redeploy"
+        : ids.includes("st-ev") ? "Admin requires a verified email on the session" : "Admin requires a claim TAG-BOT's session doesn't have"}. Nothing was changed.`);
     }
     throw new Error(`${method} ${path.split("?")[0]} ${r.status}: ${text.slice(0, 200)}`);
   }

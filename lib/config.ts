@@ -71,7 +71,8 @@ export const config = {
   mfaDone: () => (process.env.ADMIN_SESSION_MFA_DONE ?? "").toLowerCase() === "true",
   // People not linked to their own admin login write through ADMIN_SESSION_USER_ID. Set false to require linking.
   sharedSessionFallback: () => (process.env.SHARED_SESSION_FALLBACK ?? "true").toLowerCase() !== "false",
-  sessionTenantId: () => process.env.ADMIN_SESSION_TENANT_ID || "public",
+  // admin sessions live in the "arena-admin" tenant; admin refuses sessions from any other tenant (403 "invalid claim … arena-admin-tenant")
+  sessionTenantId: () => process.env.ADMIN_SESSION_TENANT_ID || "arena-admin",
   // Optional JSON merged into the minted access-token payload (only if admin rejects plain sessions)
   sessionExtraPayload: (): Record<string, unknown> | undefined => {
     const raw = process.env.ADMIN_SESSION_EXTRA_PAYLOAD;
