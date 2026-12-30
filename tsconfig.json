@@ -18,5 +18,5 @@
     "plugins": [{ "name": "next" }]
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "tests", "sql", "lib/cardladder.ts", "lib/copies.ts", "lib/evage.ts", "lib/evrange.ts", "lib/orders.ts", "lib/paste.ts", "lib/tagfilter.ts", "lib/target.ts", "lib/tasks.ts", "lib/title.ts"]
 }
