@@ -1,30 +1,4 @@
 // All settings come from Vercel env vars. Nothing secret is hard-coded.
-import { AsyncLocalStorage } from "node:async_hooks";
-
-// Lets one request read cards from a different question with the same filters as 4131 (Archived tiles).
-const cardOverride = new AsyncLocalStorage<number>();
-export const withCardId = <T>(id: number, fn: () => Promise<T>): Promise<T> => cardOverride.run(id, fn);
-
-// Archived tile: four questions, one per view (env var overrides). Each should have the same filters as 4131.
-export const ARCHIVED_VIEWS = {
-  ac_pregraded: { label: "Arena Club pre-graded", env: "ARCHIVED_AC_PREGRADED_CARD_ID", id: 45772 },
-  ac_raw: { label: "Arena Club raw", env: "ARCHIVED_AC_RAW_CARD_ID", id: 45773 },
-  cust_pregraded: { label: "Customer pre-graded", env: "ARCHIVED_CUSTOMER_PREGRADED_CARD_ID", id: 45775 },
-  cust_raw: { label: "Customer raw", env: "ARCHIVED_CUSTOMER_RAW_CARD_ID", id: 45774 },
-  // Archived tile (Cards / Watches / Orders): their own questions, set in Vercel until the numbers are known
-  arch_cards: { label: "Archived cards", env: "ARCHIVED_CARDS_CARD_ID", id: 0 },
-  arch_watches: { label: "Archived watches", env: "ARCHIVED_WATCHES_CARD_ID", id: 0 },
-  arch_orders: { label: "Archived orders", env: "ARCHIVED_ORDERS_CARD_ID", id: 45805 },
-} as const;
-export type ArchivedView = keyof typeof ARCHIVED_VIEWS;
-export function archivedCardId(view: unknown): { view: ArchivedView; id: number } {
-  const v = String(view ?? "") as ArchivedView;
-  const def = ARCHIVED_VIEWS[v];
-  if (!def) throw new Error(`Pick an Archived view: ${Object.keys(ARCHIVED_VIEWS).join(", ")}`);
-  const id = num(def.env, def.id); // env var overrides the built-in question
-  if (!Number.isFinite(id) || id <= 0) throw new Error(`${def.label} isn't connected yet: set ${def.env} in Vercel to its Metabase question number.`);
-  return { view: v, id };
-}
 
 function req(name: string): string {
   const v = process.env[name];
@@ -45,66 +19,92 @@ export const config = {
   // Metabase (reads) — question 4131 "Warehouse Cards"
   metabaseHost: () => req("METABASE_HOST").replace(/\/+$/, ""),
   metabaseApiKey: () => req("METABASE_API_KEY"),
-  metabaseCardId: () => cardOverride.getStore() ?? num("METABASE_CARD_ID", 4131),
-  watchCardId: () => num("WATCH_METABASE_CARD_ID", 45046),
-  // Admin path that saves a watch's tag, e.g. /items/{id}. Live watch writes stay off until this is set.
-  watchTagPath: () => process.env.WATCH_TAG_PATH || "",
-  // Field on PATCH /cards/{id} that holds the card's overall grade (Arena Club tile "New overall").
-  overallField: () => process.env.ARENA_OVERALL_FIELD || "overall",
-  // Admin field for each grade on PATCH /cards/{id} (Arena Club grade editor). ARENA_FIELD_CENTERING etc. override.
-  // Rebuild slab + label images after a grade change (like the admin review page). Set false to skip.
-  regenerateImages: () => (process.env.ARENA_REGENERATE_IMAGES ?? "true").toLowerCase() !== "false",
-  // Save the new label / slab links onto the card after rebuilding (set false if admin already keeps them on its own).
-  saveImageLinks: () => (process.env.ARENA_SAVE_IMAGE_LINKS ?? "true").toLowerCase() !== "false",
-  gradeField: (g: "overall" | "centering" | "corners" | "edges" | "surface") =>
-    g === "overall" ? process.env.ARENA_OVERALL_FIELD || "overall" : process.env[`ARENA_FIELD_${g.toUpperCase()}`] || g,
+  metabaseCardId: () => num("METABASE_CARD_ID", 4131),
+  // order searches ("order 1234567"): every card in the order, customers' too
+  ordersCardId: () => num("EV_ORDERS_CARD_ID", 44123),
 
   // Admin (writes)
   adminApiUrl: () => (process.env.ADMIN_API_URL || "https://admin-api.arenaclub.com").replace(/\/+$/, ""),
   adminOrigin: () => process.env.ADMIN_ORIGIN || "https://admin.arenaclub.com",
 
+  // Estimated value, as admin does it (captured from the Approve click):
+  //   POST {ADMIN_API_URL}/admin/estimate-value
+  //   { cardId, cardTypeId, parallelId, grade, gradingCompany, estimatedValueCents, lastCompValueCents,
+  //     gradingTaskStatus: "done" | "approved", note, url, startedAt, finishedAt }
+  // Each click creates a new estimate record: Submit = "done", Approve = "approved".
+  evPath: () => process.env.EV_PATH || "/admin/estimate-value",
+  evSubmitStatus: () => process.env.EV_SUBMIT_STATUS || "done",
+  evApproveStatus: () => process.env.EV_APPROVE_STATUS || "approved",
+  // statuses that mean "this value is live": an approval, or a recomp saved with skip-verify
+  evLiveStatuses: () => (process.env.EV_LIVE_STATUSES || "approved,done_skip_verify").split(",").map((x) => x.trim()).filter(Boolean),
+  // Where the card's cardTypeId / parallelId / grade / gradingCompany come from on the first submit
+  // (captured: GET /admin/v1/cards/{id}; grade is "overall" there)
+  evCardPath: () => process.env.EV_CARD_PATH || "/admin/v1/cards/{id}",
+  // A card's estimate records, newest first (captured: POST /admin/estimate-value/search
+  // { where: { cardId: { equals } }, limit, offset, orderBy: "finishedAt", orderDirection: "DESC" }).
+  // Read right before writing, so undo restores exactly what was live and last comp is known.
+  evHistoryPath: () => process.env.EV_HISTORY_PATH ?? "/admin/estimate-value/search",
+  // Estimate tasks: the Metabase question that lists cards waiting for an estimated value (must include ITEM_ID)
+  evTasksCardId: () => num("EV_TASKS_CARD_ID", 0),
+  evApproveNote: () => process.env.EV_APPROVE_NOTE ?? "mcp approved",
+  defaultNote: () => process.env.EV_DEFAULT_NOTE || "mcp done",
+
   // SuperTokens — the server mints its own short-lived session for this user
   supertokensUri: () => req("SUPERTOKENS_CONNECTION_URI"),
   supertokensApiKey: () => req("SUPERTOKENS_API_KEY"),
   sessionUserId: () => req("ADMIN_SESSION_USER_ID"),
-  // Tell admin that MFA is complete on minted sessions (needed for people who have MFA on in admin).
-  mfaDone: () => (process.env.ADMIN_SESSION_MFA_DONE ?? "").toLowerCase() === "true",
-  // People not linked to their own admin login write through ADMIN_SESSION_USER_ID. Set false to require linking.
+  sessionUserIdOrNull: () => process.env.ADMIN_SESSION_USER_ID || null,
+  // People not linked to their own admin account write through ADMIN_SESSION_USER_ID, with "· by <name>" on the note.
+  // Set to false to require every person to be linked.
   sharedSessionFallback: () => (process.env.SHARED_SESSION_FALLBACK ?? "true").toLowerCase() !== "false",
   // admin sessions live in the "arena-admin" tenant; admin refuses sessions from any other tenant (403 "invalid claim … arena-admin-tenant")
   sessionTenantId: () => process.env.ADMIN_SESSION_TENANT_ID || "arena-admin",
-  // Optional JSON merged into the minted access-token payload (only if admin rejects plain sessions)
+  sessionMfaDone: () => (process.env.ADMIN_SESSION_MFA_DONE ?? "false").toLowerCase() === "true",
+  sessionMfaFactors: () => (process.env.ADMIN_SESSION_MFA_FACTORS || "emailpassword,thirdparty,totp,otp-email,otp-phone,link-email,link-phone").split(",").map((x) => x.trim()).filter(Boolean),
   sessionExtraPayload: (): Record<string, unknown> | undefined => {
     const raw = process.env.ADMIN_SESSION_EXTRA_PAYLOAD;
     if (!raw) return undefined;
     return JSON.parse(raw);
   },
 
-  // Neon — run registry + audit log
+  // Neon — run registry + audit log (tables are prefixed ev_, so the Tag Bot's Neon DB can be shared)
   databaseUrl: () => req("DATABASE_URL"),
 
   // Safety
   dryRun: () => (process.env.DRY_RUN ?? "true").toLowerCase() !== "false",
-  maxItemsPerRun: () => num("MAX_ITEMS_PER_RUN", 1000), // tagging and the other status changes
-  maxArchivePerRun: () => num("MAX_ARCHIVE_PER_RUN", 200), // Archive: 3 admin calls per card
+  // cards per request; the screen splits bigger jobs into batches of this size automatically, so there's no limit for people
+  maxItemsPerRun: () => num("MAX_ITEMS_PER_RUN", 250),
+  // true = everyone signed in can search, submit, approve and undo (only managing users stays admin-only)
+  fullAccess: () => (process.env.FULL_ACCESS ?? "true").toLowerCase() !== "false",
   writeConcurrency: () => num("WRITE_CONCURRENCY", 5),
   runExpiryHours: () => num("RUN_EXPIRY_HOURS", 24),
-  // Optional comma-separated allowlist. Empty = any tag matching /^[a-z0-9_]+$/
-  tagAllowlist: (): string[] =>
-    (process.env.TAG_ALLOWLIST || "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean),
+  minEv: () => num("MIN_EV", 0.01),
+  maxEv: () => num("MAX_EV", 250000),
+  // Cards whose value moves more than this % need the count typed to confirm (screen) and are listed in previews
+  bigChangePct: () => num("BIG_CHANGE_PCT", 50),
 };
 
-/** One tag, or several separated by commas ("test,test2"): each lowercase letters, numbers and underscores. */
-export const splitTags = (tag: string | null | undefined) => String(tag ?? "").split(",").map((t) => t.trim()).filter(Boolean);
-export function validateTag(tag: string): string | null {
-  const tags = splitTags(tag);
-  // a leading * marks the tag required, as in admin's Edit Tags ("*no_pack")
-  if (!tags.length || tags.some((t) => !/^\*?[a-z0-9_]{1,64}$/.test(t))) return "Tag must be lowercase letters, numbers and underscores only (start with * for required; separate several with commas).";
-  const allow = config.tagAllowlist();
-  const off = tags.find((t) => allow.length && !allow.includes(t.replace(/^\*/, "")));
-  if (off) return `Tag "${off}" is not on TAG_ALLOWLIST (${allow.join(", ")}).`;
+export function validateEv(v: unknown): string | null {
+  const n = Number(v);
+  if (v === null || v === undefined || v === "" || !Number.isFinite(n)) return "Enter a new estimated value in dollars.";
+  if (Math.round(n * 100) / 100 !== n) return "Use at most two decimal places.";
+  if (n < config.minEv()) return `Value must be at least $${config.minEv()}.`;
+  if (n > config.maxEv()) return `Value is over the $${config.maxEv().toLocaleString()} limit (MAX_EV).`;
   return null;
 }
+
+export type EvExtras = { note: string; last_comp?: number | null; url?: string | null };
+
+export function validateExtras(x: Partial<EvExtras>): string | null {
+  if (!String(x.note ?? "").trim()) return "Enter a note (admin requires one on every estimated-value change).";
+  if (String(x.note).length > 500) return "Note is over 500 characters.";
+  if (x.last_comp != null && (!Number.isFinite(Number(x.last_comp)) || Number(x.last_comp) < 0)) return "Last comp must be a dollar amount.";
+  if (x.url && !/^https?:\/\/\S+$/i.test(String(x.url))) return "URL must start with http:// or https://";
+  return null;
+}
+
+export const sameEv = (a: number | null | undefined, b: number | null | undefined) =>
+  a != null && b != null && Math.abs(Number(a) - Number(b)) < 0.005;
+
+export const pctChange = (from: number | null | undefined, to: number) =>
+  from && from > 0 ? Math.round(((to - from) / from) * 1000) / 10 : null;
